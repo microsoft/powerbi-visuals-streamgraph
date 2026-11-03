@@ -2,7 +2,7 @@ import powerbi from "powerbi-visuals-api";
 import DataViewCategorical = powerbi.DataViewCategorical;
 import ILocalizationManager = powerbi.extensibility.ILocalizationManager;
 
-import { createTooltipInfo, hasTooltipFields } from "../src/tooltipBuilder";
+import { createTooltipInfo, getChartCategoryColumn, getChartValueColumns, hasTooltipFields } from "../src/tooltipBuilder";
 import { StreamGraphSettingsModel } from "../src/streamGraphSettingsModel";
 
 describe("Tooltips bucket", () => {
@@ -82,5 +82,32 @@ describe("Tooltips bucket", () => {
 
         expect(settings.tooltips.show.value).toBe(true);
         expect(settings.cards).toContain(settings.tooltips);
+    });
+
+    it("matches tooltip measures to the blank (null) series member", () => {
+        const categorical = buildCategorical(true);
+        const values: any = categorical.values;
+        values[1].source.groupName = null;
+        values[3].source.groupName = null;
+
+        expect(createTooltipInfo(categorical, localizationManager, 1, 2).find(i => i.displayName === "Profit")?.value).toBe("-3");
+        expect(createTooltipInfo(categorical, localizationManager, 0, 2).find(i => i.displayName === "Profit")?.value).toBe("300");
+    });
+
+    it("keeps a measure in the chart when it is in both Y and Tooltips", () => {
+        const values: any = [{ source: { displayName: "Sales", roles: { Y: true, Tooltips: true } }, values: [1] }];
+        const categorical = { categories: [], values } as DataViewCategorical;
+
+        expect(getChartValueColumns(categorical.values).length).toBe(1);
+        expect(getChartValueColumns([{ source: { roles: { Tooltips: true } } } as any]).length).toBe(0);
+    });
+
+    it("prefers the Category role column even when it is also in Tooltips", () => {
+        const categories: any = [
+            { source: { displayName: "Region", roles: { Tooltips: true } }, values: [] },
+            { source: { displayName: "Month", roles: { Category: true, Tooltips: true } }, values: [] }
+        ];
+
+        expect(getChartCategoryColumn({ categories, values: [] as any })?.source.displayName).toBe("Month");
     });
 });

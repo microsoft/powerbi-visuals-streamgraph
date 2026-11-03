@@ -60,7 +60,7 @@ import IVisualEventService = powerbi.extensibility.IVisualEventService;
 import { DefaultOpacity, DataOrder, DataOffset, LabelOrientationMode } from "./utils";
 import { StreamGraphSettingsModel, BaseAxisCardSettings, LegendTitleGroup, LegendCardSettings, BaseFontCardSettings } from "./streamGraphSettingsModel";
 import { BehaviorOptions, StreamGraphBehavior } from "./behavior";
-import { createDefaultTooltipInfo, createTooltipInfo, hasTooltipFields, TooltipsRoleName } from "./tooltipBuilder";
+import { createDefaultTooltipInfo, createTooltipInfo, getChartCategoryColumn, getChartValueColumns, hasTooltipFields } from "./tooltipBuilder";
 import { StreamData, StreamGraphSeries, StreamDataPoint, StackValue, StackedStackValue, LabelStyleProperties, LabelDataItem } from "./dataInterfaces";
 
 
@@ -215,6 +215,7 @@ export class StreamGraph implements IVisual {
 
     private xScale: ScaleLinear<number, number>;
     private lastTooltipWasTouch: boolean = false;
+    private isTooltipVisible: boolean = false;
     private element: Selection<BaseType, any, any, any>;
     private svg: Selection<BaseType, any, any, any>;
     private clearCatcher: Selection<BaseType, StreamGraphSeries, any, any>;
@@ -249,7 +250,7 @@ export class StreamGraph implements IVisual {
 
     // Tooltips role fields share the categories array with the Category field
     private static getCategoryColumn(categorical: DataViewCategorical): DataViewCategoryColumn | null {
-        return categorical?.categories?.find(c => !c.source.roles?.[TooltipsRoleName]) ?? null;
+        return getChartCategoryColumn(categorical);
     }
 
     public static converter(
@@ -275,9 +276,7 @@ export class StreamGraph implements IVisual {
 
         const categorical: DataViewCategorical = dataView.categorical,
             categories: DataViewCategoryColumn[] = categorical.categories,
-            values: DataViewValueColumn[] = categorical.values
-                ? categorical.values.filter(column => !column.source.roles?.[TooltipsRoleName])
-                : [],
+            values: DataViewValueColumn[] = getChartValueColumns(categorical.values),
             series: StreamGraphSeries[] = [],
             legendData: LegendData = {
                 dataPoints: [],
@@ -693,8 +692,7 @@ export class StreamGraph implements IVisual {
         this.svg.attr("width", PixelConverter.toString(this.viewport.width));
         this.svg.attr("height", PixelConverter.toString(this.viewport.height));
 
-        const values: DataViewValueColumn[] = this.dataView.categorical.values
-            .filter(column => !column.source.roles?.[TooltipsRoleName]);
+        const values: DataViewValueColumn[] = getChartValueColumns(this.dataView.categorical.values);
         const hasHighlights: boolean = !!(values.length > 0 && values[0].highlights);
 
         const selection: Selection<BaseType, StackedStackValue, any, any> = this.renderChart(
@@ -737,18 +735,25 @@ export class StreamGraph implements IVisual {
         selection
             .on("pointerover.tooltip", (event: PointerEvent, d: Series<any, any>) => this.showTooltip(event, d, "show"))
             .on("pointermove.tooltip", (event: PointerEvent, d: Series<any, any>) => this.showTooltip(event, d, "move"))
-            .on("pointerout.tooltip", () => {
-                this.visualHost.tooltipService.hide({
-                    isTouchEvent: this.lastTooltipWasTouch,
-                    immediately: false
-                });
-            });
+            .on("pointerout.tooltip", () => this.hideTooltip());
+    }
+
+    private hideTooltip(): void {
+        this.isTooltipVisible = false;
+        this.visualHost.tooltipService.hide({
+            isTouchEvent: this.lastTooltipWasTouch,
+            immediately: false
+        });
     }
 
     private showTooltip(event: PointerEvent, stackedSeries: Series<any, any>, action: "show" | "move"): void {
-        const seriesIndex: number = stackedSeries.index;
+        // d3 keeps the input order of the series, so the position in stackedSeries is the original series index
+        const seriesIndex: number = this.data?.stackedSeries?.indexOf(stackedSeries) ?? -1;
         const series: StreamGraphSeries = this.data?.series?.[seriesIndex];
         if (!series || !this.data.formattingSettings.tooltips.show.value) {
+            if (this.isTooltipVisible) {
+                this.hideTooltip();
+            }
             return;
         }
 
@@ -758,24 +763,27 @@ export class StreamGraph implements IVisual {
             : series.tooltipInfo;
 
         if (!dataItems?.length) {
+            if (this.isTooltipVisible) {
+                this.hideTooltip();
+            }
             return;
         }
 
         this.lastTooltipWasTouch = event.pointerType === "touch";
-        this.visualHost.tooltipService[action]({
+        this.visualHost.tooltipService[this.isTooltipVisible ? action : "show"]({
             coordinates: [event.clientX, event.clientY],
             isTouchEvent: this.lastTooltipWasTouch,
             dataItems,
             identities: [this.createPointSelectionId(seriesIndex, categoryIndex) ?? series.identity]
         });
+        this.isTooltipVisible = true;
     }
 
     // Identity of the hovered point (category + series), used to filter report page tooltips
     private createPointSelectionId(seriesIndex: number, categoryIndex: number): ISelectionId | null {
         const categorical: DataViewCategorical = this.dataView?.categorical;
         const category: DataViewCategoryColumn = StreamGraph.getCategoryColumn(categorical);
-        const valueColumn: DataViewValueColumn = categorical?.values
-            ?.filter(column => !column.source.roles?.[TooltipsRoleName])[seriesIndex];
+        const valueColumn: DataViewValueColumn = getChartValueColumns(categorical?.values)[seriesIndex];
 
         if (!category?.identity || !valueColumn) {
             return null;
@@ -1111,7 +1119,7 @@ export class StreamGraph implements IVisual {
             let yAxisText: string = values.source
                 ? values.source.displayName
                 : StreamGraph.getYAxisTitleFromValues(
-                    values.filter(column => !column.source.roles?.[TooltipsRoleName]));
+                    getChartValueColumns(values));
 
             const textSettings: TextProperties = StreamGraph.getTextPropertiesFunction(yAxisText, valueAxisSettings.title);
             yAxisText = textMeasurementService.getTailoredTextOrDefault(textSettings, height);

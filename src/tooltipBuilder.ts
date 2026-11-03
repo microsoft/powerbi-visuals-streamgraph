@@ -47,8 +47,27 @@ export interface TooltipSeriesDataItem {
     metadata: DataViewValueColumn;
 }
 
+export const CategoryRoleName: string = "Category";
+export const ValuesRoleName: string = "Y";
+
 function hasTooltipsRole(column: DataViewMetadataColumn | undefined): boolean {
     return !!column?.roles?.[TooltipsRoleName];
+}
+
+// A column can be in the Tooltips bucket and also in a chart bucket; only tooltip-only columns are excluded from the chart
+function isTooltipOnlyColumn(column: DataViewMetadataColumn | undefined, chartRoleName: string): boolean {
+    return hasTooltipsRole(column) && !column?.roles?.[chartRoleName];
+}
+
+export function getChartValueColumns(values: DataViewValueColumn[] | undefined): DataViewValueColumn[] {
+    return values?.filter(v => !isTooltipOnlyColumn(v.source, ValuesRoleName)) ?? [];
+}
+
+export function getChartCategoryColumn(categorical: DataViewCategorical | undefined): DataViewCategoryColumn | null {
+    const categories: DataViewCategoryColumn[] = categorical?.categories ?? [];
+    return categories.find(c => c.source.roles?.[CategoryRoleName])
+        ?? categories.find(c => !hasTooltipsRole(c.source))
+        ?? null;
 }
 
 export function hasTooltipFields(dataViewCat: DataViewCategorical | undefined): boolean {
@@ -81,13 +100,13 @@ function createTooltipBucketItems(
         .forEach(c => add(c.source, c.values?.[categoryIndex]));
 
     // With a Series field, each tooltip measure is repeated per series; show only the hovered series'
-    const seriesColumns = dataViewCat.values?.filter(v => !hasTooltipsRole(v.source));
-    const currentGroupName: PrimitiveValue = seriesColumns?.[seriesIndex]?.source?.groupName;
+    // A null group name can be the blank member of a Series field, so detect the Series field separately
+    const hasSeriesField: boolean = !!dataViewCat.values?.source
+        || !!dataViewCat.values?.some(v => v.source.groupName !== undefined);
+    const currentGroupName: PrimitiveValue = getChartValueColumns(dataViewCat.values)[seriesIndex]?.source?.groupName;
     dataViewCat.values
         ?.filter(v => hasTooltipsRole(v.source))
-        .filter(v => currentGroupName === undefined || currentGroupName === null
-            || v.source.groupName === undefined || v.source.groupName === null
-            || v.source.groupName === currentGroupName)
+        .filter(v => !hasSeriesField || v.source.groupName === currentGroupName)
         .forEach(v => add(v.source, v.values?.[categoryIndex]));
 
     return items;
@@ -122,7 +141,7 @@ export function createDefaultTooltipInfo(
 
     if (dataViewCat && dataViewCat.values) {
         valuesSource = dataViewCat.values.source;
-        const seriesColumns = dataViewCat.values.filter(v => !hasTooltipsRole(v.source));
+        const seriesColumns = getChartValueColumns(dataViewCat.values);
 
         if (seriesColumns.length > 0) {
             const valueColumn: DataViewValueColumn = seriesColumns[seriesIndex],
