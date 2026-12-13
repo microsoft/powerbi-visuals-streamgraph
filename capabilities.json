@@ -23,7 +23,7 @@
         },
         {
             "name": "Tooltips",
-            "kind": "GroupingOrMeasure",
+            "kind": "Measure",
             "displayName": "Tooltips",
             "displayNameKey": "Visual_Tooltips"
         }
@@ -64,11 +64,6 @@
                         {
                             "for": {
                                 "in": "Category"
-                            }
-                        },
-                        {
-                            "for": {
-                                "in": "Tooltips"
                             }
                         }
                     ],

@@ -1,7 +1,7 @@
 ## 3.3.0.0
 
 ### New features
-* Added Tooltips bucket: when populated, the tooltip shows only its fields for the hovered point; otherwise the default tooltip is shown
+* Added Tooltips bucket (measures; text fields are aggregated, e.g. Count): when populated, the tooltip shows only its fields for the hovered point; otherwise the default tooltip is shown
 * Added a Tooltips format card with a show/hide toggle
 * Report page tooltips now receive the hovered point (category and series) as context
 * Updated `apiVersion` to 5.11.0 to match the installed `powerbi-visuals-api`

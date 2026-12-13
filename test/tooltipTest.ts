@@ -102,6 +102,54 @@ describe("Tooltips bucket", () => {
         expect(getChartValueColumns([{ source: { roles: { Tooltips: true } } } as any]).length).toBe(0);
     });
 
+    it("shows a measure that is in both Y and Tooltips for the hovered series only", () => {
+        const categorical = buildCategorical(false);
+        const values: any = categorical.values;
+        values.forEach((v: any) => v.source.roles = { Y: true, Tooltips: true });
+
+        expect(getChartValueColumns(categorical.values).length).toBe(2);
+        expect(createTooltipInfo(categorical, localizationManager, 1, 0)).toEqual([{ displayName: "Sales", value: "1" }]);
+    });
+
+    it("shows every tooltip measure when there is no Series field", () => {
+        const values: any = [
+            { source: { displayName: "Sales", roles: { Y: true } }, values: [10] },
+            { source: { displayName: "Profit", roles: { Tooltips: true } }, values: [5] },
+            { source: { displayName: "Cost", roles: { Tooltips: true } }, values: [3] }
+        ];
+
+        const items = createTooltipInfo({ categories: [], values } as DataViewCategorical, localizationManager, 0, 0);
+
+        expect(items.map(i => i.displayName)).toEqual(["Profit", "Cost"]);
+    });
+
+    it("skips null tooltip values and returns no items when all are null", () => {
+        const categorical = buildCategorical(true);
+        const values: any = categorical.values;
+        const categories: any = categorical.categories;
+        values[2].values[1] = null;
+        categories[1].values[1] = undefined;
+
+        expect(createTooltipInfo(categorical, localizationManager, 0, 1)).toEqual([]);
+        expect(createTooltipInfo(categorical, localizationManager, 0, 0).length).toBe(2);
+    });
+
+    it("returns no items for an out-of-range category index", () => {
+        expect(createTooltipInfo(buildCategorical(true), localizationManager, 0, 99)).toEqual([]);
+    });
+
+    it("returns no chart category when only a tooltip-only category exists", () => {
+        const categories: any = [{ source: { displayName: "Region", roles: { Tooltips: true } }, values: [] }];
+
+        expect(getChartCategoryColumn({ categories, values: [] as any })).toBeNull();
+    });
+
+    it("falls back to a role-less category column", () => {
+        const categories: any = [{ source: { displayName: "Month" }, values: [] }];
+
+        expect(getChartCategoryColumn({ categories, values: [] as any })?.source.displayName).toBe("Month");
+    });
+
     it("prefers the Category role column even when it is also in Tooltips", () => {
         const categories: any = [
             { source: { displayName: "Region", roles: { Tooltips: true } }, values: [] },
