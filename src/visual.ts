@@ -122,6 +122,7 @@ export enum VisualUpdateType {
 export class StreamGraph implements IVisual {
     private static VisualClassName = "streamGraph";
     private static AnimationDuration: number = 0;
+    private static TouchTooltipDelay: number = 500;
     private static MinViewport: IViewport = {
         width: 150,
         height: 100
@@ -215,6 +216,7 @@ export class StreamGraph implements IVisual {
 
     private xScale: ScaleLinear<number, number>;
     private lastTooltipWasTouch: boolean = false;
+    private touchTooltipTimeoutId: number | undefined;
     private isTooltipVisible: boolean = false;
     private element: Selection<BaseType, any, any, any>;
     private svg: Selection<BaseType, any, any, any>;
@@ -732,10 +734,44 @@ export class StreamGraph implements IVisual {
     }
 
     private bindTooltips(selection: Selection<BaseType, any, any, any>): void {
+        this.cancelTouchTooltip();
+
+        if (!this.visualHost.tooltipService.enabled()) {
+            return;
+        }
+
         selection
-            .on("pointerover.tooltip", (event: PointerEvent, d: Series<any, any>) => this.showTooltip(event, d, "show"))
-            .on("pointermove.tooltip", (event: PointerEvent, d: Series<any, any>) => this.showTooltip(event, d, "move"))
-            .on("pointerout.tooltip", () => this.hideTooltip());
+            .on("pointerover.tooltip", (event: PointerEvent, d: Series<any, any>) => {
+                if (event.pointerType === "touch") {
+                    this.cancelTouchTooltip();
+                    this.touchTooltipTimeoutId = window.setTimeout(() => {
+                        this.touchTooltipTimeoutId = undefined;
+                        this.showTooltip(event, d, "show");
+                    }, StreamGraph.TouchTooltipDelay);
+                } else {
+                    this.showTooltip(event, d, "show");
+                }
+            })
+            .on("pointermove.tooltip", (event: PointerEvent, d: Series<any, any>) => {
+                // Touch tooltips are shown once after the delay and are not moved
+                if (event.pointerType !== "touch" && this.isTooltipVisible) {
+                    this.showTooltip(event, d, "move");
+                }
+            })
+            .on("pointerout.tooltip", (event: PointerEvent) => {
+                if (event.pointerType === "touch") {
+                    this.cancelTouchTooltip();
+                } else {
+                    this.hideTooltip();
+                }
+            });
+    }
+
+    private cancelTouchTooltip(): void {
+        if (this.touchTooltipTimeoutId !== undefined) {
+            window.clearTimeout(this.touchTooltipTimeoutId);
+            this.touchTooltipTimeoutId = undefined;
+        }
     }
 
     private hideTooltip(): void {
