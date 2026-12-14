@@ -754,7 +754,7 @@ export class StreamGraph implements IVisual {
             })
             .on("pointermove.tooltip", (event: PointerEvent, d: Series<any, any>) => {
                 // Touch tooltips are shown once after the delay and are not moved
-                if (event.pointerType !== "touch" && this.isTooltipVisible) {
+                if (event.pointerType !== "touch") {
                     this.showTooltip(event, d, "move");
                 }
             })

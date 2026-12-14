@@ -969,6 +969,25 @@ describe("StreamGraph", () => {
             const lastValue = moveSpy.calls.mostRecent().args[0].dataItems[0].value;
             expect(firstValue).not.toEqual(lastValue);
         });
+
+        it("shows the tooltip again when the mouse moves from a point without Tooltips values to a populated one", () => {
+            const values = dataView.categorical!.values![0].values as (number | null)[];
+            const lastIndex: number = values.length - 1;
+            values[lastIndex] = null;
+            visualBuilder.updateFlushAllD3Transitions(dataView);
+
+            const first = pointAtCategory(0);
+            const empty = pointAtCategory(lastIndex);
+
+            dispatchPointer(layer, "pointerover", "mouse", first.x, first.y);
+            expect(showSpy).toHaveBeenCalledTimes(1);
+
+            dispatchPointer(layer, "pointermove", "mouse", empty.x, empty.y);
+            expect(hideSpy).toHaveBeenCalledTimes(1);
+
+            dispatchPointer(layer, "pointermove", "mouse", first.x, first.y);
+            expect(showSpy).toHaveBeenCalledTimes(2);
+        });
     });
 
     describe("Capabilities tests", () => {
