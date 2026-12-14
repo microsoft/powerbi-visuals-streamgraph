@@ -61,6 +61,7 @@ import { StreamGraphSeries, StreamData, StreamDataPoint } from "../src/dataInter
 import { StreamGraph, VisualUpdateType } from "../src/visual";
 import { ValueType } from "powerbi-visuals-utils-typeutils/lib/valueType";
 import { LabelOverlapHandling } from "../src/utils";
+import "./tooltipTest";
 
 describe("StreamGraph", () => {
     let visualBuilder: StreamGraphBuilder,
@@ -884,6 +885,109 @@ describe("StreamGraph", () => {
 
             return streamData;
         }
+    });
+
+    describe("Tooltip interactions", () => {
+        const dispatchPointer = (target: Element, type: string, pointerType: string, clientX: number, clientY: number): void => {
+            target.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType, clientX, clientY }));
+        };
+
+        let showSpy: jasmine.Spy, moveSpy: jasmine.Spy, hideSpy: jasmine.Spy;
+        let layer: Element;
+
+        const pointAtCategory = (index: number): { x: number, y: number } => {
+            const rect = visualBuilder.mainElement.getBoundingClientRect();
+            const xScale = (visualBuilder as any).visual.xScale;
+            return { x: rect.left + xScale(index), y: rect.top + rect.height / 2 };
+        };
+
+        beforeEach(() => {
+            jasmine.clock().install();
+            // The Tooltips role makes the measure show category-specific values
+            const values = dataView.categorical!.values!;
+            values[0].source.roles = { Y: true, Tooltips: true };
+            visualBuilder.updateFlushAllD3Transitions(dataView);
+
+            const tooltipService = visualBuilder.visualHost.tooltipService;
+            showSpy = spyOn(tooltipService, "show");
+            moveSpy = spyOn(tooltipService, "move");
+            hideSpy = spyOn(tooltipService, "hide");
+            layer = visualBuilder.layers[0];
+        });
+
+        afterEach(() => jasmine.clock().uninstall());
+
+        it("shows the mouse tooltip immediately", () => {
+            dispatchPointer(layer, "pointerover", "mouse", 100, 100);
+
+            expect(showSpy).toHaveBeenCalledTimes(1);
+            expect(showSpy.calls.mostRecent().args[0].isTouchEvent).toBeFalse();
+        });
+
+        it("delays the touch tooltip", () => {
+            dispatchPointer(layer, "pointerover", "touch", 100, 100);
+
+            jasmine.clock().tick(499);
+            expect(showSpy).not.toHaveBeenCalled();
+
+            jasmine.clock().tick(1);
+            expect(showSpy).toHaveBeenCalledTimes(1);
+            expect(showSpy.calls.mostRecent().args[0].isTouchEvent).toBeTrue();
+        });
+
+        it("cancels a pending touch tooltip on pointer exit", () => {
+            dispatchPointer(layer, "pointerover", "touch", 100, 100);
+            dispatchPointer(layer, "pointerout", "touch", 100, 100);
+            jasmine.clock().tick(1000);
+
+            expect(showSpy).not.toHaveBeenCalled();
+        });
+
+        it("does not move a touch tooltip while the finger moves", () => {
+            dispatchPointer(layer, "pointerover", "touch", 100, 100);
+            jasmine.clock().tick(500);
+            dispatchPointer(layer, "pointermove", "touch", 200, 100);
+
+            expect(moveSpy).not.toHaveBeenCalled();
+        });
+
+        it("hides the mouse tooltip on pointer exit", () => {
+            dispatchPointer(layer, "pointerover", "mouse", 100, 100);
+            dispatchPointer(layer, "pointerout", "mouse", 100, 100);
+
+            expect(hideSpy).toHaveBeenCalledTimes(1);
+        });
+
+        it("shows the values of the hovered category when the mouse moves across categories", () => {
+            const first = pointAtCategory(0);
+            const last = pointAtCategory(dataView.categorical!.categories![0].values.length - 1);
+
+            dispatchPointer(layer, "pointerover", "mouse", first.x, first.y);
+            dispatchPointer(layer, "pointermove", "mouse", last.x, last.y);
+
+            const firstValue = showSpy.calls.mostRecent().args[0].dataItems[0].value;
+            const lastValue = moveSpy.calls.mostRecent().args[0].dataItems[0].value;
+            expect(firstValue).not.toEqual(lastValue);
+        });
+
+        it("shows the tooltip again when the mouse moves from a point without Tooltips values to a populated one", () => {
+            const values = dataView.categorical!.values![0].values as (number | null)[];
+            const lastIndex: number = values.length - 1;
+            values[lastIndex] = null;
+            visualBuilder.updateFlushAllD3Transitions(dataView);
+
+            const first = pointAtCategory(0);
+            const empty = pointAtCategory(lastIndex);
+
+            dispatchPointer(layer, "pointerover", "mouse", first.x, first.y);
+            expect(showSpy).toHaveBeenCalledTimes(1);
+
+            dispatchPointer(layer, "pointermove", "mouse", empty.x, empty.y);
+            expect(hideSpy).toHaveBeenCalledTimes(1);
+
+            dispatchPointer(layer, "pointermove", "mouse", first.x, first.y);
+            expect(showSpy).toHaveBeenCalledTimes(2);
+        });
     });
 
     describe("Capabilities tests", () => {

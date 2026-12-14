@@ -24,20 +24,22 @@
  *  THE SOFTWARE.
  */
 import powerbi from "powerbi-visuals-api";
-import DataView = powerbi.DataView;
 
 // powerbi.extensibility.utils.formatting
 import {valueFormatter} from "powerbi-visuals-utils-formattingutils";
 
 import DataViewValueColumn = powerbi.DataViewValueColumn;
 import DataViewCategorical = powerbi.DataViewCategorical;
+import DataViewCategoryColumn = powerbi.DataViewCategoryColumn;
 import DataViewMetadataColumn = powerbi.DataViewMetadataColumn;
+import PrimitiveValue = powerbi.PrimitiveValue;
 import VisualTooltipDataItem = powerbi.extensibility.VisualTooltipDataItem;
 import ILocalizationManager = powerbi.extensibility.ILocalizationManager;
 
 const HighlightedValueDisplayName: string = "Visual_Tooltips_Highlighted";
 const VisualTooltipsValues: string = "Visual_Values";
 const DefaultSeriesIndex: number = 0;
+export const TooltipsRoleName: string = "Tooltips";
 
 export interface TooltipSeriesDataItem {
     value?: any;
@@ -45,21 +47,104 @@ export interface TooltipSeriesDataItem {
     metadata: DataViewValueColumn;
 }
 
+export const CategoryRoleName: string = "Category";
+export const ValuesRoleName: string = "Y";
+
+function hasTooltipsRole(column: DataViewMetadataColumn | undefined): boolean {
+    return !!column?.roles?.[TooltipsRoleName];
+}
+
+// A column can be in the Tooltips bucket and also in a chart bucket; only tooltip-only columns are excluded from the chart
+function isTooltipOnlyColumn(column: DataViewMetadataColumn | undefined, chartRoleName: string): boolean {
+    return hasTooltipsRole(column) && !column?.roles?.[chartRoleName];
+}
+
+export function getChartValueColumns(values: DataViewValueColumn[] | undefined): DataViewValueColumn[] {
+    return values?.filter(v => !isTooltipOnlyColumn(v.source, ValuesRoleName)) ?? [];
+}
+
+export function getChartCategoryColumn(categorical: DataViewCategorical | undefined): DataViewCategoryColumn | null {
+    const categories: DataViewCategoryColumn[] = categorical?.categories ?? [];
+    return categories.find(c => c.source.roles?.[CategoryRoleName])
+        ?? categories.find(c => !hasTooltipsRole(c.source))
+        ?? null;
+}
+
+export function hasTooltipFields(dataViewCat: DataViewCategorical | undefined): boolean {
+    return !!(dataViewCat?.categories?.some(c => hasTooltipsRole(c.source))
+        || dataViewCat?.values?.some(v => hasTooltipsRole(v.source)));
+}
+
+function createTooltipBucketItems(
+    dataViewCat: DataViewCategorical,
+    seriesIndex: number,
+    categoryIndex: number): VisualTooltipDataItem[] {
+
+    const items: VisualTooltipDataItem[] = [];
+    if (categoryIndex === undefined || categoryIndex < 0) {
+        return items;
+    }
+
+    const add = (column: DataViewMetadataColumn, value: PrimitiveValue): void => {
+        if (value === null || value === undefined) {
+            return;
+        }
+        items.push({
+            displayName: column.displayName,
+            value: getFormattedValue(column, value)
+        });
+    };
+
+    dataViewCat.categories
+        ?.filter((c: DataViewCategoryColumn) => hasTooltipsRole(c.source))
+        .forEach(c => add(c.source, c.values?.[categoryIndex]));
+
+    // With a Series field, each tooltip measure is repeated per series; show only the hovered series'
+    // A null group name can be the blank member of a Series field, so detect the Series field separately
+    const hasSeriesField: boolean = !!dataViewCat.values?.source
+        || !!dataViewCat.values?.some(v => v.source.groupName !== undefined);
+    const currentGroupName: PrimitiveValue = getChartValueColumns(dataViewCat.values)[seriesIndex]?.source?.groupName;
+    dataViewCat.values
+        ?.filter(v => hasTooltipsRole(v.source))
+        .filter(v => !hasSeriesField || v.source.groupName === currentGroupName)
+        .forEach(v => add(v.source, v.values?.[categoryIndex]));
+
+    return items;
+}
+
+/**
+ * Builds tooltip items. When the Tooltips bucket is populated, only its fields are returned
+ * (resolved for the given category index); otherwise the default series tooltip is returned.
+ */
 export function createTooltipInfo(
-    dataView: DataView,
     dataViewCat: DataViewCategorical,
     localizationManager: ILocalizationManager,
-    seriesIndex?: number): VisualTooltipDataItem[] {
+    seriesIndex?: number,
+    categoryIndex?: number): VisualTooltipDataItem[] {
+
+    seriesIndex = seriesIndex ?? DefaultSeriesIndex;
+
+    if (hasTooltipFields(dataViewCat)) {
+        return createTooltipBucketItems(dataViewCat, seriesIndex, categoryIndex);
+    }
+
+    return createDefaultTooltipInfo(dataViewCat, localizationManager, seriesIndex);
+}
+
+export function createDefaultTooltipInfo(
+    dataViewCat: DataViewCategorical,
+    localizationManager: ILocalizationManager,
+    seriesIndex: number = DefaultSeriesIndex): VisualTooltipDataItem[] {
 
     const seriesSource: TooltipSeriesDataItem[] = [];
     let valuesSource: DataViewMetadataColumn = undefined;
 
-    seriesIndex = seriesIndex | DefaultSeriesIndex;
     if (dataViewCat && dataViewCat.values) {
         valuesSource = dataViewCat.values.source;
+        const seriesColumns = getChartValueColumns(dataViewCat.values);
 
-        if (dataViewCat.values.length > 0) {
-            const valueColumn: DataViewValueColumn = dataViewCat.values[seriesIndex],
+        if (seriesColumns.length > 0) {
+            const valueColumn: DataViewValueColumn = seriesColumns[seriesIndex],
                 isAutoGeneratedColumn: boolean = !!(valueColumn
                     && valueColumn.source
                     && (valueColumn.source as any).isAutoGeneratedColumn);
@@ -74,11 +159,10 @@ export function createTooltipInfo(
         }
     }
 
-    return createTooltipData(dataView, valuesSource, seriesSource, localizationManager);
+    return createTooltipData(valuesSource, seriesSource, localizationManager);
 }
 
 export function createTooltipData(
-    dataView: DataView,
     valuesSource: DataViewMetadataColumn,
     seriesValues: TooltipSeriesDataItem[],
     localizationManager: ILocalizationManager): VisualTooltipDataItem[] {

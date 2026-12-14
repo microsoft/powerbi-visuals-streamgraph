@@ -20,6 +20,12 @@
             "kind": "Measure",
             "displayName": "Values",
             "displayNameKey": "Visual_Values"
+        },
+        {
+            "name": "Tooltips",
+            "kind": "Measure",
+            "displayName": "Tooltips",
+            "displayNameKey": "Visual_Tooltips"
         }
     ],
     "dataViewMappings": [
@@ -31,6 +37,9 @@
                     },
                     "Series": {
                         "max": 0
+                    },
+                    "Tooltips": {
+                        "max": 5
                     }
                 },
                 {
@@ -43,14 +52,21 @@
                     },
                     "Y": {
                         "max": 1
+                    },
+                    "Tooltips": {
+                        "max": 5
                     }
                 }
             ],
             "categorical": {
                 "categories": {
-                    "for": {
-                        "in": "Category"
-                    },
+                    "select": [
+                        {
+                            "for": {
+                                "in": "Category"
+                            }
+                        }
+                    ],
                     "dataReductionAlgorithm": {
                         "bottom": {}
                     }
@@ -62,6 +78,11 @@
                             {
                                 "for": {
                                     "in": "Y"
+                                }
+                            },
+                            {
+                                "for": {
+                                    "in": "Tooltips"
                                 }
                             }
                         ],
@@ -423,6 +444,15 @@
                 }
             }
         },
+        "tooltips": {
+            "properties": {
+                "show": {
+                    "type": {
+                        "bool": true
+                    }
+                }
+            }
+        },
         "streams": {
             "properties": {
                 "fill": {
@@ -436,6 +466,15 @@
                 }
             }
         }
+    },
+    "tooltips": {
+        "supportedTypes": {
+            "default": true,
+            "canvas": true
+        },
+        "roles": [
+            "Tooltips"
+        ]
     },
     "supportsHighlight": true
 }
